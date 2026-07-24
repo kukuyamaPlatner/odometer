@@ -9,15 +9,20 @@ made visible.
 Open `index.html` directly in a browser, or serve it with any static file
 server. No build step, no dependencies.
 
+## Deploying to GitHub Pages
+
+In the repo settings, go to **Settings > Pages**, set **Source** to `Deploy
+from a branch`, pick the `main` branch and `/ (root)` folder, then save. The
+site will be available at:
+
+```
+https://kukuyamaPlatner.github.io/odometer/
+```
+
+(Pages deploys can take a minute or two after saving.)
+
 ## Deploying to GitLab Pages
 
-This repo includes a `.gitlab-ci.yml` that publishes `index.html` via
+This repo also includes a `.gitlab-ci.yml` that publishes `index.html` via
 [GitLab Pages](https://docs.gitlab.com/ee/user/project/pages/) on every push
-to the default branch. Once pushed, the site is available at:
-
-```
-https://<your-username>.gitlab.io/<project-name>/
-```
-
-(Pages deploys can take a couple of minutes after the pipeline finishes —
-check the project's CI/CD > Pipelines tab for status.)
+to the default branch, if you mirror this repo there instead.
