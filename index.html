@@ -131,16 +131,21 @@
 <script>
 const DIGITS = "0123456789ABCDEF";
 const CELL = 52;
+const PEEK = 24;
+const VIEW_H = CELL + PEEK * 2;
+const PEEK_PCT = (PEEK / VIEW_H * 100).toFixed(1);
+const STRIKE_DELAY = 45;
+function yFor(pos) { return PEEK - (pos + 1) * CELL; }
 const SPEED_LEVELS = [
-  { label: 'very slow', transition: 1700, stagger: 1100, autoplay: 4000 },
-  { label: 'slow',      transition: 1150, stagger: 750,  autoplay: 2900 },
-  { label: 'normal',    transition: 750,  stagger: 480,  autoplay: 2000 },
-  { label: 'fast',      transition: 480,  stagger: 300,  autoplay: 1300 },
-  { label: 'very fast', transition: 280,  stagger: 180,  autoplay: 850 }
+  { label: 'very slow', transition: 1700, kick: 480, autoplay: 4000 },
+  { label: 'slow',      transition: 1150, kick: 360, autoplay: 2900 },
+  { label: 'normal',    transition: 750,  kick: 260, autoplay: 2000 },
+  { label: 'fast',      transition: 480,  kick: 190, autoplay: 1300 },
+  { label: 'very fast', transition: 280,  kick: 130, autoplay: 850 }
 ];
 let speedIndex = 0;
 let TRANSITION_MS = SPEED_LEVELS[speedIndex].transition;
-let STAGGER_MS = SPEED_LEVELS[speedIndex].stagger;
+let KICK_MS = SPEED_LEVELS[speedIndex].kick;
 let AUTOPLAY_MS = SPEED_LEVELS[speedIndex].autoplay;
 
 let WHEEL_COUNT = 6;
@@ -148,7 +153,7 @@ let base = 10;
 let positions = [];
 let strips = [];
 let viewports = [];
-let connectorPins = [];
+let connectorRods = [];
 let isPlaying = false;
 let playTimer = null;
 let value = 0;
@@ -182,7 +187,7 @@ function buildWheels() {
   recomputeMax();
   const wheelsEl = document.getElementById('wheels');
   wheelsEl.innerHTML = '';
-  strips = []; viewports = []; connectorPins = [];
+  strips = []; viewports = []; connectorRods = [];
   positions = new Array(WHEEL_COUNT).fill(0);
   value = 0;
   document.getElementById('wheel-count-label').textContent = WHEEL_COUNT;
@@ -190,34 +195,53 @@ function buildWheels() {
   for (let i = 0; i < WHEEL_COUNT; i++) {
     if (i > 0) {
       const conn = document.createElement('div');
-      conn.style.cssText = 'width:12px; height:52px; position:relative; flex-shrink:0;';
+      conn.style.cssText = `width:18px; height:${VIEW_H}px; position:relative; flex-shrink:0;`;
       const track = document.createElement('div');
-      track.style.cssText = 'position:absolute; left:50%; top:6px; bottom:6px; width:2px; background:#555; transform:translateX(-50%);';
-      const pin = document.createElement('div');
-      pin.style.cssText = 'position:absolute; left:50%; bottom:6px; width:8px; height:8px; border-radius:2px; background:#888; transform:translate(-50%,0);';
+      track.style.cssText = `position:absolute; left:50%; top:${PEEK + 6}px; bottom:${PEEK + 6}px; width:2px; background:#3a3a38; transform:translateX(-50%); z-index:1;`;
+      // The rod is fixed to the wheel on the left; it just sits here waiting
+      // to be struck by the tooth that rides in on the wheel to the right.
+      const rod = document.createElement('div');
+      rod.style.cssText = `position:absolute; left:50%; top:50%; width:7px; height:15px; margin:-7.5px 0 0 -3.5px; border-radius:2px; background:linear-gradient(180deg, #f6f4ec, #9c9a90); box-shadow:0 1px 2px rgba(0,0,0,0.6); z-index:2;`;
       conn.appendChild(track);
-      conn.appendChild(pin);
+      conn.appendChild(rod);
       wheelsEl.appendChild(conn);
-      connectorPins.push(pin);
+      connectorRods.push(rod);
     }
     const viewport = document.createElement('div');
     viewport.style.cssText = `
-      width:36px; height:${CELL}px; overflow:hidden; position:relative;
-      border-radius:4px; border:1px solid #000; background:#f4efe4; flex-shrink:0;
+      width:36px; height:${VIEW_H}px; overflow-x:visible; overflow-y:hidden; position:relative;
+      border-radius:4px; border:1px solid #000; background:#161614; flex-shrink:0;
+      box-shadow:inset 0 2px 3px rgba(255,255,255,0.06), inset 0 -2px 4px rgba(0,0,0,0.7);
       transition:background 0.3s ease;
     `;
     const seam = document.createElement('div');
-    seam.style.cssText = `position:absolute; left:0; right:0; top:${CELL/2}px; height:1px; background:rgba(0,0,0,0.18); z-index:2;`;
+    seam.style.cssText = `position:absolute; left:0; right:0; top:${PEEK + CELL / 2}px; height:1px; background:rgba(255,255,255,0.14); z-index:2;`;
+    const vignette = document.createElement('div');
+    vignette.style.cssText = `position:absolute; inset:0; z-index:3; pointer-events:none;
+      background: linear-gradient(to bottom,
+        rgba(0,0,0,0.42) 0%,
+        rgba(0,0,0,0) ${PEEK_PCT}%,
+        rgba(0,0,0,0) ${100 - PEEK_PCT}%,
+        rgba(0,0,0,0.42) 100%);`;
     const strip = document.createElement('div');
-    strip.style.cssText = `transform:translateY(0px);`;
-    for (let d = 0; d <= base; d++) {
+    strip.style.cssText = `transform:translateY(${yFor(0)}px); position:relative;`;
+    for (let d = -1; d <= base; d++) {
       const cell = document.createElement('div');
-      cell.style.cssText = `height:${CELL}px; display:flex; align-items:center; justify-content:center; font-family:var(--font-mono); font-size:26px; font-weight:500; color:#2c2c2a;`;
-      cell.textContent = DIGITS[d % base];
+      cell.style.cssText = `height:${CELL}px; position:relative; display:flex; align-items:center; justify-content:center; font-family:var(--font-mono); font-size:26px; font-weight:600; color:#eeece3; text-shadow:0 1px 0 rgba(0,0,0,0.8), 0 -1px 0 rgba(255,255,255,0.12);`;
+      cell.textContent = DIGITS[((d % base) + base) % base];
+      // d === base is the wraparound "0" cell that scrolls through on every
+      // 9-to-0 rollover. Its tooth is what actually strikes the rod to the
+      // left, once per full revolution of this wheel.
+      if (d === base && i > 0) {
+        const tooth = document.createElement('div');
+        tooth.style.cssText = `position:absolute; left:-13px; top:50%; width:17px; height:11px; margin-top:-5.5px; border-radius:0 4px 4px 0; background:linear-gradient(90deg, #7a1712, #e8382c); box-shadow:0 1px 2px rgba(0,0,0,0.6); z-index:4;`;
+        cell.appendChild(tooth);
+      }
       strip.appendChild(cell);
     }
     viewport.appendChild(strip);
     viewport.appendChild(seam);
+    viewport.appendChild(vignette);
     wheelsEl.appendChild(viewport);
     strips.push(strip);
     viewports.push(viewport);
@@ -229,29 +253,30 @@ function buildWheels() {
 function setPos(i, pos, instant) {
   positions[i] = pos;
   const strip = strips[i];
+  const y = yFor(pos);
   if (instant) {
     strip.style.transition = 'none';
-    strip.style.transform = `translateY(-${pos * CELL}px)`;
+    strip.style.transform = `translateY(${y}px)`;
     requestAnimationFrame(() => requestAnimationFrame(() => {
       strip.style.transition = `transform ${TRANSITION_MS}ms cubic-bezier(.45,0,.55,1)`;
     }));
   } else {
     strip.style.transition = `transform ${TRANSITION_MS}ms cubic-bezier(.45,0,.55,1)`;
-    strip.style.transform = `translateY(-${pos * CELL}px)`;
+    strip.style.transform = `translateY(${y}px)`;
   }
 }
 
-function pulseConnector(k) {
-  const pin = connectorPins[k];
-  if (!pin) return;
-  pin.style.transition = `transform ${TRANSITION_MS}ms ease, background ${TRANSITION_MS}ms ease`;
-  pin.style.transform = 'translate(-50%,-32px)';
-  pin.style.background = 'var(--fill-accent)';
+function strikeConnector(k) {
+  const rod = connectorRods[k];
+  if (!rod) return;
+  rod.style.transition = 'transform 70ms ease, box-shadow 70ms ease';
+  rod.style.transform = 'translateX(-4px)';
+  rod.style.boxShadow = '0 0 6px 2px var(--fill-accent)';
   setTimeout(() => {
-    pin.style.transition = 'none';
-    pin.style.transform = 'translate(-50%,0)';
-    pin.style.background = '#888';
-  }, TRANSITION_MS);
+    rod.style.transition = 'transform 220ms cubic-bezier(.34,1.4,.64,1), box-shadow 220ms ease';
+    rod.style.transform = 'translateX(0)';
+    rod.style.boxShadow = '0 1px 2px rgba(0,0,0,0.6)';
+  }, 70);
 }
 
 function updateDimming() {
@@ -260,29 +285,48 @@ function updateDimming() {
     const digit = positions[i] % base;
     if (digit !== 0) leading = false;
     const dim = leading && i < WHEEL_COUNT - 1;
-    viewports[i].style.background = dim ? '#1c1c1a' : '#f4efe4';
-    strips[i].querySelectorAll('div').forEach(c => c.style.color = dim ? '#5a5a56' : '#2c2c2a');
+    viewports[i].style.background = dim ? '#0d0d0c' : '#161614';
+    strips[i].querySelectorAll('div').forEach(c => c.style.color = dim ? '#2a2a28' : '#eeece3');
   }
 }
 
-function incrementWheel(i, delay) {
-  if (i < 0) return;
+// The rightmost wheel is directly driven (like the cable-turned input shaft).
+// Every other wheel only ever moves because the wheel to its right, once per
+// full revolution, swings a pole into its drive pin and knocks it forward by
+// exactly one digit — a discrete strike, not a smooth simultaneous roll.
+function rollWheel(i, durationMs, onDone) {
+  const newPos = positions[i] + 1;
+  const strip = strips[i];
+  strip.style.transition = `transform ${durationMs}ms cubic-bezier(.45,0,.55,1)`;
+  positions[i] = newPos;
+  strip.style.transform = `translateY(${yFor(newPos)}px)`;
   setTimeout(() => {
-    const newPos = positions[i] + 1;
-    setPos(i, newPos, false);
     const wrapped = newPos === base;
-    if (wrapped) {
-      setTimeout(() => setPos(i, 0, true), TRANSITION_MS + 20);
-      pulseConnector(i - 1);
-      incrementWheel(i - 1, STAGGER_MS);
+    if (wrapped) setPos(i, 0, true);
+    updateDimming();
+    if (onDone) onDone(wrapped);
+  }, durationMs);
+}
+
+function kickWheel(i) {
+  if (i < 0) return;
+  rollWheel(i, KICK_MS, (wrapped) => {
+    if (wrapped && i - 1 >= 0) {
+      strikeConnector(i - 1);
+      setTimeout(() => kickWheel(i - 1), STRIKE_DELAY);
     }
-    setTimeout(updateDimming, wrapped ? TRANSITION_MS + 40 : 0);
-  }, delay || 0);
+  });
 }
 
 function addOne() {
   value = (value + 1) % maxValue;
-  incrementWheel(WHEEL_COUNT - 1, 0);
+  const last = WHEEL_COUNT - 1;
+  rollWheel(last, TRANSITION_MS, (wrapped) => {
+    if (wrapped && last - 1 >= 0) {
+      strikeConnector(last - 1);
+      setTimeout(() => kickWheel(last - 1), STRIKE_DELAY);
+    }
+  });
   updateDecimalDisplay();
 }
 
@@ -311,7 +355,7 @@ function stopPlaying() {
 function applySpeed() {
   const s = SPEED_LEVELS[speedIndex];
   TRANSITION_MS = s.transition;
-  STAGGER_MS = s.stagger;
+  KICK_MS = s.kick;
   AUTOPLAY_MS = s.autoplay;
   document.getElementById('speed-label').textContent = s.label;
   document.getElementById('speed-minus').style.opacity = speedIndex === 0 ? '0.4' : '1';
